@@ -1,0 +1,30 @@
+version: '3.8'
+
+services:
+  tunnel-manager:
+    build: .
+    container_name: tunnel-manager
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+      # Tunnel ports werden direkt vom Host-Docker exponiert, nicht hier!
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./data:/var/lib/tunnel-manager
+    # Docker Socket Permissions - Wähle eine Option:
+    # Option 1: Als root laufen (einfach aber weniger sicher)
+    user: root
+    # Option 2: Docker-Gruppe nutzen (sicherer, erfordert GID vom Host)
+    # group_add:
+    #   - "999"  # Docker GID vom Host (mit `getent group docker` prüfen)
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-your-secret-key-change-me}
+      - SERVER_IP=${SERVER_IP:-localhost}
+      - ACCESS_TOKEN_EXPIRE_MINUTES=${ACCESS_TOKEN_EXPIRE_MINUTES:-1440}
+      - TUNNEL_DATA_DIR=/var/lib/tunnel-manager
+    networks:
+      - tunnel-network
+
+networks:
+  tunnel-network:
+    driver: bridge
