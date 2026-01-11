@@ -212,10 +212,6 @@ export default function SSHTunnelManager() {
               {loading ? 'Loading...' : 'Login'}
             </button>
           </div>
-
-          <p className="text-xs text-slate-400 mt-4 text-center">
-            Default: admin / admin123
-          </p>
         </div>
       </div>
     );
@@ -373,15 +369,15 @@ export default function SSHTunnelManager() {
                 <div className="space-y-3">
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <div className="text-sm text-slate-400">Connection Command</div>
+                      <div className="text-sm text-slate-400">SSH Command</div>
                       <button
                         onClick={async () => {
-                          const cmd = await getConnectionCommand(tunnel);
-                          copyToClipboard(cmd, `cmd-${tunnel.id}`);
+                          const info = await apiCall(`/tunnels/${tunnel.id}/connection-info`);
+                          copyToClipboard(info.ssh_command, `ssh-${tunnel.id}`);
                         }}
                         className="text-xs flex items-center gap-1 text-blue-400 hover:text-blue-300"
                       >
-                        {copiedId === `cmd-${tunnel.id}` ? (
+                        {copiedId === `ssh-${tunnel.id}` ? (
                           <><Check size={14} /> Kopiert</>
                         ) : (
                           <><Copy size={14} /> Kopieren</>
@@ -389,7 +385,29 @@ export default function SSHTunnelManager() {
                       </button>
                     </div>
                     <div className="bg-slate-700 rounded p-3 font-mono text-xs overflow-x-auto">
-                      autossh -M 0 -i ./tunnel-{tunnel.id}-key -p {tunnel.ssh_port} tunnel@SERVER_IP
+                      ssh -M 0 -N -R {tunnel.exposed_port}:localhost:YOUR_LOCAL_PORT -i ./tunnel-{tunnel.id}-key -l tunnel -J SERVER_IP:{tunnel.ssh_port}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-2">
+                      <div className="text-sm text-slate-400">AutoSSH Command (empfohlen)</div>
+                      <button
+                        onClick={async () => {
+                          const info = await apiCall(`/tunnels/${tunnel.id}/connection-info`);
+                          copyToClipboard(info.autossh_command, `autossh-${tunnel.id}`);
+                        }}
+                        className="text-xs flex items-center gap-1 text-blue-400 hover:text-blue-300"
+                      >
+                        {copiedId === `autossh-${tunnel.id}` ? (
+                          <><Check size={14} /> Kopiert</>
+                        ) : (
+                          <><Copy size={14} /> Kopieren</>
+                        )}
+                      </button>
+                    </div>
+                    <div className="bg-slate-700 rounded p-3 font-mono text-xs overflow-x-auto">
+                      autossh -M 0 -o "ServerAliveInterval 30" -o "ServerAliveCountMax 3" -N -R {tunnel.exposed_port}:localhost:YOUR_LOCAL_PORT -i ./tunnel-{tunnel.id}-key -l tunnel -J SERVER_IP:{tunnel.ssh_port}
                     </div>
                   </div>
 

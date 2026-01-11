@@ -1,4 +1,4 @@
-# SSH Tunnel Manager - Production Deployment
+# SSH Tunnel Manager
 
 Selbst-gehosteter SSH Tunnel Manager mit automatischem Docker-Deployment und Benutzerverwaltung.
 

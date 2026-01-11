@@ -481,8 +481,8 @@ async def get_connection_info(tunnel_id: str, username: str = Depends(verify_tok
     server_ip = os.getenv("SERVER_IP", "your-server-ip")
     
     return {
-        "ssh_command": f"ssh -i ./tunnel-{tunnel_id}-key -p {tunnel.ssh_port} {tunnel.username}@{server_ip}",
-        "autossh_command": f"autossh -M 0 -o \"ServerAliveInterval 30\" -o \"ServerAliveCountMax 3\" -i ./tunnel-{tunnel_id}-key -N -R {tunnel.exposed_port}:localhost:YOUR_LOCAL_PORT -p {tunnel.ssh_port} -l tunnel {server_ip}",
+        "ssh_command": f"ssh -M 0 -N -R {tunnel.exposed_port}:localhost:YOUR_LOCAL_PORT -i ./tunnel-{tunnel_id}-key -l {tunnel.username} -J {server_ip}:{tunnel.ssh_port}",
+        "autossh_command": f"autossh -M 0 -o \"ServerAliveInterval 30\" -o \"ServerAliveCountMax 3\" -N -R {tunnel.exposed_port}:localhost:YOUR_LOCAL_PORT -i ./tunnel-{tunnel_id}-key -l {tunnel.username} -J {server_ip}:{tunnel.ssh_port}",
         "server_ip": server_ip,
         "ssh_port": tunnel.ssh_port,
         "exposed_port": tunnel.exposed_port,
