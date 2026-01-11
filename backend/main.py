@@ -54,7 +54,19 @@ TUNNELS_FILE = BASE_DIR / "tunnels.json"
 
 BASE_DIR.mkdir(exist_ok=True, parents=True)
 
-app = FastAPI(title="SSH Tunnel Manager API", docs_url=None, redoc_url=None)
+app = FastAPI(
+    title="SSH Tunnel Manager API",
+    description="A RESTful API for managing SSH reverse tunnels with Docker containers",
+    version="1.0.0",
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+    openapi_tags=[
+        {"name": "Authentication", "description": "User authentication and authorization"},
+        {"name": "Users", "description": "User management (admin only)"},
+        {"name": "Tunnels", "description": "SSH tunnel management"},
+        {"name": "Health", "description": "Service health checks"}
+    ]
+)
 security = HTTPBearer()
 
 # Password hashing - use bcrypt directly for better compatibility
@@ -79,46 +91,87 @@ app.add_middleware(
 
 # Models
 class LoginRequest(BaseModel):
-    username: str
-    password: str
+    username: str = Field(..., description="Username for authentication")
+    password: str = Field(..., description="User password")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "username": "admin",
+                "password": "admin123"
+            }
+        }
 
 class Token(BaseModel):
-    access_token: str
-    token_type: str
+    access_token: str = Field(..., description="JWT access token")
+    token_type: str = Field(..., description="Token type (always 'bearer')")
 
 class UserCreate(BaseModel):
-    username: str
-    password: str
-    is_admin: bool = False
+    username: str = Field(..., description="Unique username")
+    password: str = Field(..., description="User password")
+    is_admin: bool = Field(False, description="Admin privileges flag")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "username": "newuser",
+                "password": "securepassword",
+                "is_admin": False
+            }
+        }
 
 class User(BaseModel):
-    username: str
-    is_active: bool = True
-    is_admin: bool = False
+    username: str = Field(..., description="Username")
+    is_active: bool = Field(True, description="Account active status")
+    is_admin: bool = Field(False, description="Admin privileges")
 
 class TunnelCreate(BaseModel):
-    name: str
-    exposed_port: int = Field(..., ge=1, le=65535)
-    description: Optional[str] = None
+    name: str = Field(..., description="Tunnel name")
+    exposed_port: int = Field(..., ge=1, le=65535, description="Port to expose publicly (1-65535)")
+    description: Optional[str] = Field(None, description="Optional tunnel description")
+    
+    class Config:
+        json_schema_extra = {
+            "example": {
+                "name": "My Web Server",
+                "exposed_port": 8080,
+                "description": "Development web server tunnel"
+            }
+        }
 
 class Tunnel(BaseModel):
-    id: str
-    name: str
-    description: Optional[str]
-    ssh_port: int
-    exposed_port: int
-    username: str
-    public_key: str
-    private_key: str
-    status: str
-    created_at: str
-    container_id: Optional[str] = None
-    owner: str
+    id: str = Field(..., description="Unique tunnel identifier")
+    name: str = Field(..., description="Tunnel name")
+    description: Optional[str] = Field(None, description="Tunnel description")
+    ssh_port: int = Field(..., description="SSH port for this tunnel")
+    exposed_port: int = Field(..., description="Exposed public port")
+    username: str = Field(..., description="SSH username")
+    public_key: str = Field(..., description="SSH public key")
+    private_key: str = Field(..., description="SSH private key")
+    status: str = Field(..., description="Tunnel status (running/stopped)")
+    created_at: str = Field(..., description="Creation timestamp (ISO 8601)")
+    container_id: Optional[str] = Field(None, description="Docker container ID")
+    owner: str = Field(..., description="Username of tunnel owner")
 
 class TunnelStatus(BaseModel):
-    id: str
-    status: str
-    container_status: Optional[str]
+    id: str = Field(..., description="Tunnel identifier")
+    status: str = Field(..., description="Tunnel status")
+    container_status: Optional[str] = Field(None, description="Container status")
+
+class ConnectionInfo(BaseModel):
+    ssh_command: str = Field(..., description="SSH command to establish tunnel")
+    autossh_command: str = Field(..., description="AutoSSH command for persistent tunnel")
+    server_ip: str = Field(..., description="Server IP address")
+    ssh_port: int = Field(..., description="SSH port")
+    exposed_port: int = Field(..., description="Exposed port")
+    username: str = Field(..., description="SSH username")
+
+class DeleteResponse(BaseModel):
+    status: str = Field(..., description="Deletion status")
+
+class HealthResponse(BaseModel):
+    status: str = Field(..., description="Service health status")
+    docker: bool = Field(..., description="Docker connectivity status")
 
 # User Management
 def load_users():
@@ -302,7 +355,13 @@ def stop_tunnel_container(tunnel_id: str):
         pass
 
 # API Endpoints - Auth
-@app.post("/api/auth/login", response_model=Token)
+@app.post(
+    "/api/auth/login",
+    response_model=Token,
+    tags=["Authentication"],
+    summary="Login to get access token",
+    description="Authenticate with username and password to receive a JWT access token"
+)
 async def login(request: LoginRequest):
     user = USERS.get(request.username)
     if not user or not verify_password(request.password, user["password_hash"]):
@@ -314,7 +373,13 @@ async def login(request: LoginRequest):
     access_token = create_access_token(data={"sub": request.username})
     return {"access_token": access_token, "token_type": "bearer"}
 
-@app.get("/api/auth/me", response_model=User)
+@app.get(
+    "/api/auth/me",
+    response_model=User,
+    tags=["Authentication"],
+    summary="Get current user",
+    description="Retrieve information about the currently authenticated user"
+)
 async def get_current_user(username: str = Depends(verify_token)):
     user = USERS[username]
     return User(
@@ -324,7 +389,14 @@ async def get_current_user(username: str = Depends(verify_token)):
     )
 
 # User Management (Admin only)
-@app.post("/api/users", response_model=User)
+@app.post(
+    "/api/users",
+    response_model=User,
+    tags=["Users"],
+    summary="Create new user",
+    description="Create a new user account (admin only)",
+    status_code=status.HTTP_201_CREATED
+)
 async def create_user(user_create: UserCreate, admin: str = Depends(verify_admin)):
     if user_create.username in USERS:
         raise HTTPException(status_code=400, detail="User already exists")
@@ -343,7 +415,13 @@ async def create_user(user_create: UserCreate, admin: str = Depends(verify_admin
         is_admin=user_create.is_admin
     )
 
-@app.get("/api/users", response_model=List[User])
+@app.get(
+    "/api/users",
+    response_model=List[User],
+    tags=["Users"],
+    summary="List all users",
+    description="Get a list of all users in the system (admin only)"
+)
 async def list_users(admin: str = Depends(verify_admin)):
     return [
         User(
@@ -354,7 +432,13 @@ async def list_users(admin: str = Depends(verify_admin)):
         for u in USERS.values()
     ]
 
-@app.delete("/api/users/{username}")
+@app.delete(
+    "/api/users/{username}",
+    response_model=DeleteResponse,
+    tags=["Users"],
+    summary="Delete user",
+    description="Delete a user account (admin only, cannot delete self)"
+)
 async def delete_user(username: str, admin: str = Depends(verify_admin)):
     if username == admin:
         raise HTTPException(status_code=400, detail="Cannot delete yourself")
@@ -366,7 +450,14 @@ async def delete_user(username: str, admin: str = Depends(verify_admin)):
     return {"status": "deleted"}
 
 # Tunnel Endpoints
-@app.post("/api/tunnels", response_model=Tunnel)
+@app.post(
+    "/api/tunnels",
+    response_model=Tunnel,
+    tags=["Tunnels"],
+    summary="Create new tunnel",
+    description="Create a new SSH reverse tunnel configuration",
+    status_code=status.HTTP_201_CREATED
+)
 async def create_tunnel(tunnel_create: TunnelCreate, username: str = Depends(verify_token)):
     tunnel_id = str(uuid.uuid4())
     public_key, private_key = generate_ed25519_keypair()
@@ -390,13 +481,25 @@ async def create_tunnel(tunnel_create: TunnelCreate, username: str = Depends(ver
     save_tunnels()
     return tunnel
 
-@app.get("/api/tunnels", response_model=List[Tunnel])
+@app.get(
+    "/api/tunnels",
+    response_model=List[Tunnel],
+    tags=["Tunnels"],
+    summary="List tunnels",
+    description="Get all tunnels (users see only their own, admins see all)"
+)
 async def list_tunnels(username: str = Depends(verify_token)):
     if USERS[username].get("is_admin", False):
         return list(TUNNELS.values())
     return [t for t in TUNNELS.values() if t.owner == username]
 
-@app.get("/api/tunnels/{tunnel_id}", response_model=Tunnel)
+@app.get(
+    "/api/tunnels/{tunnel_id}",
+    response_model=Tunnel,
+    tags=["Tunnels"],
+    summary="Get tunnel details",
+    description="Retrieve detailed information about a specific tunnel"
+)
 async def get_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
     if tunnel_id not in TUNNELS:
         raise HTTPException(status_code=404, detail="Tunnel not found")
@@ -407,7 +510,13 @@ async def get_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
     
     return tunnel
 
-@app.post("/api/tunnels/{tunnel_id}/start", response_model=TunnelStatus)
+@app.post(
+    "/api/tunnels/{tunnel_id}/start",
+    response_model=TunnelStatus,
+    tags=["Tunnels"],
+    summary="Start tunnel",
+    description="Start a stopped tunnel by deploying its Docker container"
+)
 async def start_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
     if tunnel_id not in TUNNELS:
         raise HTTPException(status_code=404, detail="Tunnel not found")
@@ -427,7 +536,13 @@ async def start_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
         logger.error(f"Failed to start tunnel {tunnel_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to start tunnel: {str(e)}")
 
-@app.post("/api/tunnels/{tunnel_id}/stop", response_model=TunnelStatus)
+@app.post(
+    "/api/tunnels/{tunnel_id}/stop",
+    response_model=TunnelStatus,
+    tags=["Tunnels"],
+    summary="Stop tunnel",
+    description="Stop a running tunnel by removing its Docker container"
+)
 async def stop_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
     if tunnel_id not in TUNNELS:
         raise HTTPException(status_code=404, detail="Tunnel not found")
@@ -447,7 +562,13 @@ async def stop_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
         logger.error(f"Failed to stop tunnel {tunnel_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to stop tunnel: {str(e)}")
 
-@app.delete("/api/tunnels/{tunnel_id}")
+@app.delete(
+    "/api/tunnels/{tunnel_id}",
+    response_model=DeleteResponse,
+    tags=["Tunnels"],
+    summary="Delete tunnel",
+    description="Permanently delete a tunnel and its associated resources"
+)
 async def delete_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
     if tunnel_id not in TUNNELS:
         raise HTTPException(status_code=404, detail="Tunnel not found")
@@ -469,7 +590,13 @@ async def delete_tunnel(tunnel_id: str, username: str = Depends(verify_token)):
     
     return {"status": "deleted"}
 
-@app.get("/api/tunnels/{tunnel_id}/connection-info")
+@app.get(
+    "/api/tunnels/{tunnel_id}/connection-info",
+    response_model=ConnectionInfo,
+    tags=["Tunnels"],
+    summary="Get connection info",
+    description="Retrieve SSH connection commands and details for establishing the tunnel"
+)
 async def get_connection_info(tunnel_id: str, username: str = Depends(verify_token)):
     if tunnel_id not in TUNNELS:
         raise HTTPException(status_code=404, detail="Tunnel not found")
@@ -489,7 +616,13 @@ async def get_connection_info(tunnel_id: str, username: str = Depends(verify_tok
         "username": tunnel.username
     }
 
-@app.get("/health")
+@app.get(
+    "/health",
+    response_model=HealthResponse,
+    tags=["Health"],
+    summary="Health check",
+    description="Check the health status of the service and Docker connectivity"
+)
 async def health():
     try:
         client = get_docker_client()

@@ -248,6 +248,7 @@ docker-compose build --no-cache
 ```
 
 ## API Endpoints
+Swagger Docs available at `/api/docs`
 
 ### Authentication
 - `POST /api/auth/login` - Login
